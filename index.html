@@ -344,6 +344,15 @@ select{font-family:Inter,sans-serif}
 .tbl td{text-align:right;padding:7px 6px;border-bottom:1px solid var(--hair)}
 .tbl td.mono,.tbl td:first-child{white-space:nowrap}
 .tbl tr:last-child td{border-bottom:0}
+.tbl tbody.mgrp>tr.drow{display:none}
+.tbl tbody.mgrp.open>tr.drow{display:table-row}
+.tbl tr.mrow{cursor:pointer}
+.tbl tr.mrow>td{background:var(--panel2);border-bottom:1px solid var(--line);padding-top:10px;padding-bottom:10px}
+.tbl tr.mrow:active>td{background:var(--press)}
+.tbl tr.mrow .caret{display:inline-block;color:var(--faint);font-size:10px;transition:transform .15s}
+.tbl tbody.mgrp.open tr.mrow .caret{transform:rotate(90deg)}
+.tbl tr.mrow b{font-weight:700}
+.tbl tr.mrow .muted{margin-left:7px}
 .tbl .muted{color:var(--faint)}
 .pill{display:inline-block;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:20px;letter-spacing:.04em}
 /* text pe fundal colorat: culorile „on-" sunt alese tocmai pentru asta,
@@ -1803,6 +1812,16 @@ function renderCalendar(){
         : `<div class="note" style="margin:0">Nicio zi înregistrată în luna aceasta.</div>`);
 }
 
+/* „Noiembrie 2026" ar lăți coloana zilelor cât tot ecranul, așa că pe rândul
+   de lună scriem scurt; anul apare doar când nu e cel de acum. */
+function lunaScurt(mk){
+  const [an,ln]=mk.split('-').map(Number);
+  const nume=['ian.','feb.','mar.','apr.','mai','iun.','iul.','aug.','sep.','oct.','noi.','dec.'][ln-1]||mk;
+  const acum=new Date().getFullYear();
+  const cap=nume.charAt(0).toUpperCase()+nume.slice(1);
+  return an===acum ? cap : cap+' '+an;
+}
+
 function renderDays(){
   renderCalendar();
   renderCurba();
@@ -1819,19 +1838,44 @@ function renderDays(){
   $('#dWl').textContent=win+' / '+(all.length-win);
   $('#dN').textContent=all.length;
 
-  let h=`<thead><tr><th>Zi</th><th>P&amp;L</th><th>%</th><th>Winrate</th><th>Final</th><th>Ses.</th><th>Start</th><th></th></tr></thead><tbody>`;
-  const n=all.length;
-  all.forEach((d,i)=>{
-    h+=`<tr><td class="muted">${dayShort(d.key)}</td>
-      <td class="mono ${cls(d.pl)}">${sgn(d.pl)}</td>
-      <td class="mono ${cls(d.pct)}">${d.pct>=0?'+':''}${pct(d.pct)}</td>
-      <td class="mono"><span class="${wrCls(d.wins,d.losses,d.payout)}">${wrText(d.wins,d.losses)}</span><span class="muted sm"> ${d.wins}/${d.wins+d.losses}</span></td>
-      <td class="mono">${money(d.end)}</td>
-      <td class="mono muted">${d.nSessions}</td>
-      <td class="mono muted">${money(d.start)}</td>
-      <td><button class="del${delArm==='day:'+d.key?' arm':''}" data-act="delDay" data-k="${d.key}">${delArm==='day:'+d.key?'sigur?':'✕'}</button></td></tr>`;
-  });
-  $('#dayTbl').innerHTML=h+'</tbody>';
+  /* Zilele se strâng pe luni, ca în Jurnal: aceleași luni deschise în
+     amândouă, ca să nu ții minte două stări diferite pentru același lucru. */
+  const luniZi = new Map();
+  for (const d of all){
+    const mk = d.key.slice(0,7);
+    if (!luniZi.has(mk)) luniZi.set(mk, { mk, zile:[], pl:0, sesiuni:0, w:0, l:0 });
+    const L = luniZi.get(mk);
+    L.zile.push(d); L.pl += d.pl; L.sesiuni += d.nSessions; L.w += d.wins; L.l += d.losses;
+  }
+  const listaZi = [...luniZi.values()];
+  if (listaZi.length && !luniPornite){ openMonths.add(listaZi[0].mk); luniPornite = true; }
+
+  let h=`<thead><tr><th>Zi</th><th>P&amp;L</th><th>%</th><th>Winrate</th><th>Final</th><th>Ses.</th><th>Start</th><th></th></tr></thead>`;
+  for (const L of listaZi){
+    const deschisa = openMonths.has(L.mk);
+    h+=`<tbody class="mgrp${deschisa?' open':''}">
+      <tr class="mrow" data-act="toggleMonth" data-k="${L.mk}">
+        <td><span class="caret">▶</span> <b>${lunaScurt(L.mk)}</b></td>
+        <td class="mono ${cls(L.pl)}">${sgn(L.pl)}</td>
+        <td class="mono muted">${L.zile.length} zile</td>
+        <td class="mono"><span class="${wrCls(L.w,L.l)}">${wrText(L.w,L.l)}</span></td>
+        <td class="mono">${money(L.zile[L.zile.length-1].end)}</td>
+        <td class="mono muted">${L.sesiuni}</td>
+        <td colspan="2"></td>
+      </tr>`;
+    for (const d of L.zile){
+      h+=`<tr class="drow"><td class="muted">${dayShort(d.key)}</td>
+        <td class="mono ${cls(d.pl)}">${sgn(d.pl)}</td>
+        <td class="mono ${cls(d.pct)}">${d.pct>=0?'+':''}${pct(d.pct)}</td>
+        <td class="mono"><span class="${wrCls(d.wins,d.losses,d.payout)}">${wrText(d.wins,d.losses)}</span><span class="muted sm"> ${d.wins}/${d.wins+d.losses}</span></td>
+        <td class="mono">${money(d.end)}</td>
+        <td class="mono muted">${d.nSessions}</td>
+        <td class="mono muted">${money(d.start)}</td>
+        <td><button class="del${delArm==='day:'+d.key?' arm':''}" data-act="delDay" data-k="${d.key}">${delArm==='day:'+d.key?'sigur?':'✕'}</button></td></tr>`;
+    }
+    h+='</tbody>';
+  }
+  $('#dayTbl').innerHTML=h;
   $('#ziWipe').innerHTML = wipeBtn();
 }
 
@@ -3354,7 +3398,8 @@ const ACTS = {
     note('Zi redeschis\u0103'); render();
   },
   toggleMonth:(el)=>{ const k=el.dataset.k;
-    openMonths.has(k) ? openMonths.delete(k) : openMonths.add(k); renderJournal(); },
+    openMonths.has(k) ? openMonths.delete(k) : openMonths.add(k);
+    renderJournal(); renderDays(); },
   toggleDay:(el)=>{ const k=el.dataset.k;
     openDays.has(k) ? openDays.delete(k) : openDays.add(k); renderJournal(); },
   toggleSess:(el)=>{ const i=Number(el.dataset.i);
@@ -3761,9 +3806,9 @@ function renderSync(){
 }
 
 try{
-  $('#hb').textContent = 'JS activ \u2713  build 71 \u00b7 PWA  \u00b7  apăsări: 0';
+  $('#hb').textContent = 'JS activ \u2713  build 72 \u00b7 PWA  \u00b7  apăsări: 0';
   let taps=0;
-  document.addEventListener('click', ()=>{ taps++; $('#hb').textContent='JS activ \u2713  build 71 \u00b7 PWA  \u00b7  apăsări: '+taps; }, true);
+  document.addEventListener('click', ()=>{ taps++; $('#hb').textContent='JS activ \u2713  build 72 \u00b7 PWA  \u00b7  apăsări: '+taps; }, true);
 }catch(e){}
 
 if ('serviceWorker' in navigator){
