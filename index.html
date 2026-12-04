@@ -616,6 +616,10 @@ svg{display:block;width:100%;height:auto}
       <button data-act="anPrev">‹</button><b id="anTitle">—</b><button data-act="anNext">›</button>
     </div>
     <div class="note" id="anRange" style="margin-top:8px"></div>
+    <div class="seg" id="anSeg" style="margin-top:10px">
+      <button data-act="anScope" data-v="month">Luna aleasă</button>
+      <button data-act="anScope" data-v="all">Tot istoricul</button>
+    </div>
   </div>
 
   <div class="card">
@@ -639,8 +643,8 @@ svg{display:block;width:100%;height:auto}
     <h2>Când tranzacționezi mai bine</h2>
     <div class="note" style="margin:0 0 9px">Rata de câștig, împărțită după ora la care ai deschis tranzacția.</div>
     <div class="seg" id="hourSeg">
+      <button data-act="hourScope" data-v="month">Luna aleasă</button>
       <button data-act="hourScope" data-v="all">Tot istoricul</button>
-      <button data-act="hourScope" data-v="month">Luna asta</button>
     </div>
     <div id="hourChart" style="margin-top:10px"></div>
     <div class="note" id="hourLeg"></div>
@@ -1089,15 +1093,17 @@ function monthsWithData(){
   set.add(thisMonth());
   return [...set].sort().reverse();
 }
+/* mk null înseamnă tot istoricul, nu o lună anume. */
 function monthStats(mk){
-  const ss=S.sessions.filter(x=>monthKey(x.date)===mk);
+  const ss = mk ? S.sessions.filter(x=>monthKey(x.date)===mk)
+                : [...S.sessions].sort((a,b)=>a.date-b.date);
   let w=0,l=0;
   for (const s of ss){
     const tr=s.trades||[];
     if (tr.length) for (const t of tr) (t.result==='W'?w++:l++);
     else { w += Number(s.wins)||0; l += Number(s.losses)||0; }   // imported day
   }
-  if (mk===thisMonth()) for (const t of ((S.current&&S.current.trades)||[])) (t.result==='W'?w++:l++);
+  if (!mk || mk===thisMonth()) for (const t of ((S.current&&S.current.trades)||[])) (t.result==='W'?w++:l++);
   const dayset=new Set(ss.map(x=>dayKey(x.date)));
   const pl=ss.reduce((a,x)=>a+(x.end-x.start),0);
   let peak=ss.length?ss[0].start:0, dd=0;
@@ -2010,6 +2016,12 @@ function equityChart(){
    RENDER — analysis
    ============================================================ */
 let anMonth = null;     // month shown in the Analiză tab
+/* 'month' = luna aleasă cu săgețile, 'all' = tot istoricul. Butonul de sub
+   selectorul de luni și cel din cardul cu orele arată aceeași stare, ca să nu
+   ajungi cu jumătate de tab pe o lună și cealaltă jumătate pe tot istoricul. */
+let anScope = 'month';
+const perioada = () => anScope==='all' ? null : anMonth;
+const perLabel = () => anScope==='all' ? 'tot istoricul' : monthLabel(anMonth);
 function renderMonthTable(){
   const all = monthsWithData().map(monthStats);
   const be = breakEven(S.settings.payout);
@@ -2037,14 +2049,14 @@ function renderMonthTable(){
 function dailyRates(mk){
   const byDay=new Map();
   for (const s of S.sessions){
-    if (monthKey(s.date)!==mk) continue;
+    if (mk && monthKey(s.date)!==mk) continue;
     const k=dayKey(s.date);
     if (!byDay.has(k)) byDay.set(k,{key:k,w:0,l:0});
     const d=byDay.get(k), tr=s.trades||[];
     if (tr.length) for (const t of tr) (t.result==='W'?d.w++:d.l++);
     else { d.w += Number(s.wins)||0; d.l += Number(s.losses)||0; }
   }
-  if (mk===thisMonth() && S.current && (S.current.trades||[]).length){
+  if ((!mk || mk===thisMonth()) && S.current && (S.current.trades||[]).length){
     const k=todayKey();
     if (!byDay.has(k)) byDay.set(k,{key:k,w:0,l:0});
     const d=byDay.get(k);
@@ -2060,9 +2072,9 @@ function dailyRates(mk){
 }
 
 function trendChart(){
-  const st=S.settings, be=breakEven(st.payout), days=dailyRates(anMonth);
+  const st=S.settings, be=breakEven(st.payout), days=dailyRates(perioada());
   if (days.length<2){
-    $('#trendChart').innerHTML=`<div class="empty">Prea puține zile cu tranzacții în ${monthLabel(anMonth)} pentru un grafic.</div>`;
+    $('#trendChart').innerHTML=`<div class="empty">Prea puține zile cu tranzacții în ${perLabel()} pentru un grafic.</div>`;
     $('#trendNote').textContent=''; return;
   }
   const W=430,H=215,pl=40,pr=10,pt=14,pb=26;
@@ -2088,10 +2100,11 @@ function trendChart(){
   });
   const cumPath=days.map((d,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+y(d.cum).toFixed(1)).join(' ');
   const beY=y(be).toFixed(1);
-  const labelEvery=Math.ceil(n/8);
+  const multiLuni = new Set(days.map(d=>d.key.slice(0,7))).size > 1;
+  const labelEvery=Math.ceil(n/(multiLuni?6:8));
   let ticks='';
   days.forEach((d,i)=>{ if (i%labelEvery) return;
-    ticks+=`<text x="${x(i).toFixed(1)}" y="${H-12}" fill="var(--faint)" font-size="9" text-anchor="middle" font-family="monospace">${d.key.slice(8)}</text>`; });
+    ticks+=`<text x="${x(i).toFixed(1)}" y="${H-12}" fill="var(--faint)" font-size="9" text-anchor="middle" font-family="monospace">${multiLuni ? d.key.slice(5).replace('-','/') : d.key.slice(8)}</text>`; });
 
   $('#trendChart').innerHTML=`<svg viewBox="0 0 ${W} ${H}" style="height:auto">
     ${grid}${bars}
@@ -2112,7 +2125,7 @@ function trendChart(){
     `Linia albastră e rata cumulată, care ajunge la <b>${pct(last.cum,1)}</b>. `+
     `<b>${above}</b> din ${n} zile peste prag. `+
     (drift==null?'' :
-      `Prima jumătate a lunii <b>${pct(h1,1)}</b>, a doua <b>${pct(h2,1)}</b> — `+
+      `Prima jumătate ${anScope==='all'?'a perioadei':'a lunii'} <b>${pct(h1,1)}</b>, a doua <b>${pct(h2,1)}</b> — `+
       (Math.abs(drift)<0.015 ? 'practic stabilă.'
         : drift>0 ? `<span class="up">în creștere cu ${(drift*100).toFixed(1)} puncte</span>.`
                   : `<span class="down">în scădere cu ${Math.abs(drift*100).toFixed(1)} puncte</span>.`));
@@ -2464,7 +2477,7 @@ function refa(){
   randUndo();
 }
 
-const ACT_PURE = new Set(['tab','toggleMonth','toggleDay','toggleSess','hourScope',
+const ACT_PURE = new Set(['tab','toggleMonth','toggleDay','toggleSess','hourScope','anScope',
   'anPrev','anNext','theme','themeSet','export','importToggle','importCancel',
   'inapoi','inainteAct','runCheck','cmIa','dgNotif','fbIn','fbUp','fbOut','fbReset']);
 const ACT_NUME = {
@@ -2642,7 +2655,7 @@ function repairChain(){
             : `${plural(n,'sesiune relanțuită','sesiuni relanțuite')} · capital ${money(bal)}`);
 }
 
-let hourScope = 'all';                   // 'all' | 'month'
+
 
 /* A câta săptămână din lună, după calendar: săptămânile încep lunea, iar
    prima e cea în care cade 1 ale lunii — chiar dacă are doar o zi sau două. */
@@ -2757,9 +2770,9 @@ function clockNote(buckets, p, be, nameOf, unit){
 
 function clockCharts(){
   const st=S.settings, be=breakEven(st.payout);
-  const c=clockStats(hourScope);
-  const seg=$("#hourSeg"); if (seg) [...seg.querySelectorAll("button")].forEach(x=>x.classList.toggle("on", x.dataset.v===hourScope));
-  const where = hourScope==='month' ? monthLabel(anMonth) : 'tot istoricul';
+  const c=clockStats(anScope);
+  const seg=$("#hourSeg"); if (seg) [...seg.querySelectorAll("button")].forEach(x=>x.classList.toggle("on", x.dataset.v===anScope));
+  const where = perLabel();
   const bLuna = document.querySelector('#hourSeg button[data-v="month"]');
   if (bLuna) bLuna.textContent = anMonth ? monthLabel(anMonth).replace(/ \d{4}$/,'') : 'Luna asta';
   if (!c.timed){
@@ -2873,11 +2886,17 @@ function renderAnalysis(){
   const avail = monthsWithData();
   if (!anMonth) anMonth = avail[0];
   if (!/^\d{4}-\d{2}$/.test(anMonth)) anMonth = thisMonth();
-  const m = monthStats(anMonth), ts = m;
-  $('#anTitle').textContent = monthLabel(anMonth);
+  const per = perioada();
+  const m = monthStats(per), ts = m;
+  $('#anTitle').textContent = anScope==='all' ? 'Tot istoricul' : monthLabel(anMonth);
+  const seg=$('#anSeg');
+  if (seg) [...seg.querySelectorAll('button')].forEach(x=>x.classList.toggle('on', x.dataset.v===anScope));
+  ['anPrev','anNext'].forEach(a=>{ const b=$(`[data-act="${a}"]`);
+    if (b){ b.disabled = anScope==='all'; b.style.opacity = anScope==='all' ? .35 : 1; } });
   $('#anRange').innerHTML = m.nSessions
     ? `${plural(m.days,'zi','zile')} · ${plural(m.nSessions,'sesiune','sesiuni')} · ${plural(m.n,'tranzacție','tranzacții')} · P&L <b class="${cls(m.pl)}">${sgn(m.pl)}</b>`
-    : (anMonth===thisMonth() ? 'Nicio sesiune în luna aceasta — încă.' : 'Nicio sesiune în luna aceasta.');
+    : (anScope==='all' ? 'Nicio sesiune înregistrată încă.'
+       : anMonth===thisMonth() ? 'Nicio sesiune în luna aceasta — încă.' : 'Nicio sesiune în luna aceasta.');
   renderMonthTable();
   $('#aN').textContent=ts.n; $('#aW').textContent=ts.w; $('#aL').textContent=ts.l;
   $('#aBeLbl').textContent='prag '+pct(be,2);
@@ -2885,7 +2904,7 @@ function renderAnalysis(){
 
   if (!ts.n){
     $('#aWr').innerHTML='—<span class="u"> %</span>';
-    $('#aWrSub').textContent='Niciun rezultat în '+monthLabel(anMonth)+'.';
+    $('#aWrSub').textContent='Niciun rezultat în '+perLabel()+'.';
     $('#aFill').style.width='0%';
     $('#aVerdict').innerHTML=`Pragul de rentabilitate la un payout de ${pct(st.payout,0)} este <b>${pct(be,2)}</b>. Sub această rată, orice sistem de mizare pierde pe termen lung.`;
     $('#aConf').textContent='';
@@ -3443,7 +3462,8 @@ const ACTS = {
       checkRes=dataCheck(); renderCheck();
     }
   },
-  hourScope:(el)=>{ hourScope = el.dataset.v==='month' ? 'month' : 'all'; clockCharts(); },
+  hourScope:(el)=>{ anScope = el.dataset.v==='month' ? 'month' : 'all'; renderAnalysis(); },
+  anScope:(el)=>{ anScope = el.dataset.v==='all' ? 'all' : 'month'; renderAnalysis(); },
   anPrev:()=>{ anMonth = shiftMonth(anMonth||thisMonth(), -1); renderAnalysis(); },
   anNext:()=>{ anMonth = shiftMonth(anMonth||thisMonth(),  1); renderAnalysis(); },
   pickMonth:(el)=>{ anMonth = el.dataset.m; renderAnalysis(); window.scrollTo(0,0); },
@@ -3806,9 +3826,9 @@ function renderSync(){
 }
 
 try{
-  $('#hb').textContent = 'JS activ \u2713  build 72 \u00b7 PWA  \u00b7  apăsări: 0';
+  $('#hb').textContent = 'JS activ \u2713  build 73 \u00b7 PWA  \u00b7  apăsări: 0';
   let taps=0;
-  document.addEventListener('click', ()=>{ taps++; $('#hb').textContent='JS activ \u2713  build 72 \u00b7 PWA  \u00b7  apăsări: '+taps; }, true);
+  document.addEventListener('click', ()=>{ taps++; $('#hb').textContent='JS activ \u2713  build 73 \u00b7 PWA  \u00b7  apăsări: '+taps; }, true);
 }catch(e){}
 
 if ('serviceWorker' in navigator){
