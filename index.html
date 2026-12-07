@@ -177,6 +177,12 @@ td .eur{display:block;font-size:11.5px;font-weight:600;color:var(--dim);margin-t
 .hint{font-size:12.5px;color:var(--faint);margin:10px 0 16px;text-align:center;line-height:1.5}
 .hint .ret2{display:none}
 .edit{display:flex;gap:8px;align-items:flex-end;margin-bottom:13px}
+.next-loss{display:none;margin-top:-6px}
+.next-loss.on{display:flex}
+.next-loss label{color:var(--loss)}
+.next-loss input{color:var(--loss);font-weight:700;background:var(--loss-bg);border-color:var(--loss-bg)}
+.next-loss .nl-end{padding:11px 12px;color:var(--dim);font-size:12.5px;
+  border:1px dashed var(--line);border-radius:11px;line-height:1.35}
 .edit label{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);font-weight:700;
   display:block;margin-bottom:5px}
 .edit .f{flex:1;min-width:0}
@@ -463,11 +469,12 @@ svg{display:block;width:100%;height:auto}
   .next .top{grid-column:1/-1;margin-bottom:0}
   .stake{grid-column:1;grid-row:3;align-items:flex-start;gap:5px;margin:0}
   .stake .amt{font-size:66px}
-  .hint{grid-column:1;grid-row:4;text-align:left;margin:0;align-self:end}
+  .hint{grid-column:1;grid-row:4/6;text-align:left;margin:0;align-self:end}
   .edit{grid-column:2;grid-row:3;margin:0}
-  .next .btns{grid-column:2;grid-row:4}
+  .next-loss.on{grid-column:2;grid-row:4;margin:0}
+  .next .btns{grid-column:2;grid-row:5}
   .next .btns .btn{padding:16px 10px}
-  .keys{grid-column:2;grid-row:5;font-size:11.5px;color:var(--faint);margin-top:-4px}
+  .keys{grid-column:2;grid-row:6;font-size:11.5px;color:var(--faint);margin-top:-4px}
   .keys b{color:var(--txt);background:var(--panel2);border:1px solid var(--line);
     border-radius:5px;padding:1px 5px;font:600 11px Inter,sans-serif}
 }
@@ -1524,6 +1531,7 @@ function renderNext(r){
         <input id="iStake" type="number" step="0.01" value="${row.suggested.toFixed(2)}"></div>
       <button class="btn-copy" id="bCopy" data-act="copyStake">Copiază</button>
     </div>
+    <div class="edit next-loss" id="dacaPierzi"></div>
     <div class="btns">
       <button class="btn btn-w" id="bW" data-act="win">CÂȘTIG</button>
       <button class="btn btn-l" id="bL" data-act="loss">PIERDERE</button>
@@ -1533,6 +1541,7 @@ function renderNext(r){
     ? `<button class="btn btn-g" data-act="closeEarly" style="width:100%;margin:-2px 0 12px">
          Închide sesiunea aici și salveaz-o (${sgn(r.pl)})</button>`
     : '');
+  renderDacaPierzi();
 }
 
 function renderTarget(r){
@@ -1935,6 +1944,28 @@ function renderDays(){
    ============================================================ */
 const openDays = new Set(), openSess = new Set(), openMonths = new Set();
 let luniPornite = false;      // luna recentă se deschide o singură dată, la prima intrare
+/* Linia „Dacă pierzi" se redesenează și când schimbi miza reală, nu doar la
+   fiecare tranzacție — altfel ți-ar arăta pasul următor al altei mize. */
+function renderDacaPierzi(){
+  const box=$('#dacaPierzi'); if (!box) return;
+  const d=mizaDupaPierdere();
+  if (!d){ box.innerHTML=''; box.classList.remove('on'); return; }
+  box.classList.add('on');
+  if (d.gata){
+    const de = d.gata==='target' ? 'ținta e atinsă'
+             : d.gata==='stopped' ? 'ai atins stop loss-ul'
+             : d.gata==='exhausted' ? 'se termină tranzacțiile din sesiune'
+             : d.gata==='liquidated' ? 'ar fi ultima pierdere pe care ți-o permiți'
+             : 'sesiunea se închide';
+    box.innerHTML = `<div class="f"><label>Dacă pierzi</label>
+      <div class="nl-end">Nu mai urmează nimic — ${de}.</div></div>`;
+    return;
+  }
+  box.innerHTML = `<div class="f"><label for="iStake2">Dacă pierzi, urmează</label>
+      <input id="iStake2" type="text" inputmode="decimal" readonly value="${d.miza.toFixed(2)}"></div>
+    <button class="btn-copy" id="bCopy2" data-act="copyNext">Copiază</button>`;
+}
+
 const SLBL = { target:['ȚINTĂ','w'], stopped:['STOP','l'], liquidated:['LIQ','l'],
                exhausted:['X','l'], closed:['MANUAL','n'] };
 
@@ -2550,6 +2581,10 @@ function randUndo(){
     }
   }
 }
+
+document.addEventListener('input', e=>{
+  if (e.target && e.target.id==='iStake') { try{ renderDacaPierzi(); }catch(err){} }
+}, true);
 
 addEventListener('keydown', e=>{
   if (!(e.ctrlKey || e.metaKey)) return;
@@ -3288,6 +3323,25 @@ function renderSettings(){
 /* ============================================================
    ACTIONS
    ============================================================ */
+/* Cât ar fi miza următoare dacă tranzacția din acest moment iese pierdere.
+   Folosește aceeași miză pe care ar înregistra-o apăsarea pe PIERDERE, inclusiv
+   suma scrisă de tine în „Miză reală", ca să nu-ți dea alt număr decât realitatea. */
+function mizaDupaPierdere(){
+  const r=calc(); if (r.status!=='open') return null;
+  const row=r.rows[r.rows.length-1]; if (!row) return null;
+  const inp=$('#iStake'); let stake=parseBani(inp?inp.value:NaN);
+  if (!isFinite(stake)||stake<=0) stake=row.suggested;
+  stake=Math.min(stake, row.before);
+  const c=cur(), st=S.settings;
+  const r2=replay({ startBalance:c.startBalance, N:st.N, K:st.K, payout:st.payout,
+                    slPct:st.slPct, slMode:st.slMode,
+                    trades:[...c.trades, {result:'L', stake, ret:-stake, ts:Date.now()}] });
+  if (r2.status!=='open') return { gata:r2.status, pierdere:stake };
+  const next=r2.rows[r2.rows.length-1];
+  if (!next || next.result) return { gata:r2.status, pierdere:stake };
+  return { miza:next.suggested, pierdere:stake, nr:next.no, bal:r2.balance };
+}
+
 function addTrade(result){
   const r=calc(); if (r.status!=='open') return;
   const row=r.rows[r.rows.length-1]; if (!row) return;
@@ -3541,6 +3595,18 @@ const ACTS = {
   },
   stepN:(el)=>bump('N', Number(el.dataset.d)),
   stepK:(el)=>bump('K', Number(el.dataset.d)),
+  copyNext: async (btn)=>{
+    const inp=$('#iStake2'); if (!inp) return;
+    const v=String(inp.value||'').trim();
+    if (!v) return note('Nicio valoare de copiat');
+    let done=false;
+    try{ if (navigator.clipboard && navigator.clipboard.writeText){ await navigator.clipboard.writeText(v); done=true; } }catch(e){}
+    if (!done){ try{ inp.focus(); inp.select(); done = !!(document.execCommand && document.execCommand('copy')); }catch(e){} }
+    if (done){
+      btn.textContent='Copiat'; btn.classList.add('done'); note('Miza de după pierdere: '+v);
+      setTimeout(()=>{ try{ btn.textContent='Copiaz\u0103'; btn.classList.remove('done'); }catch(e){} },1500);
+    } else { note('Nu am putut copia'); }
+  },
   copyStake: async (btn)=>{
     const inp=$('#iStake'); if (!inp) return;
     const v=String(inp.value||'').trim();
@@ -3902,9 +3968,9 @@ function renderSync(){
 }
 
 try{
-  $('#hb').textContent = 'JS activ \u2713  build 76 \u00b7 PWA  \u00b7  apăsări: 0';
+  $('#hb').textContent = 'JS activ \u2713  build 77 \u00b7 PWA  \u00b7  apăsări: 0';
   let taps=0;
-  document.addEventListener('click', ()=>{ taps++; $('#hb').textContent='JS activ \u2713  build 76 \u00b7 PWA  \u00b7  apăsări: '+taps; }, true);
+  document.addEventListener('click', ()=>{ taps++; $('#hb').textContent='JS activ \u2713  build 77 \u00b7 PWA  \u00b7  apăsări: '+taps; }, true);
 }catch(e){}
 
 if ('serviceWorker' in navigator){
