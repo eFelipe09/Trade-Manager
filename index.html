@@ -35,7 +35,7 @@
   /* Original, varianta deschisă: aceeași identitate — albastru, JetBrains Mono —
      mutată pe fundal deschis, cu aceleași praguri de lizibilitate. */
   --bg:#F2F4F8; --panel:#FFFFFF; --panel2:#E9EDF3; --line:#D4DBE5;
-  --txt:#111826; --dim:#4A5468; --faint:#5E687C;
+  --txt:#111826; --dim:#434C5E; --faint:#555F72;
   --win:#00753B; --loss:#CC0700; --warn:#8F5A00; --accent:#0058F0;
   --win-v:#00944A; --loss-v:#FF211A; --warn-v:#B87400;
   --on-solid:#FFFFFF;
@@ -190,7 +190,7 @@ td .eur{display:block;font-size:11.5px;font-weight:600;color:var(--dim);margin-t
 .step button:active{background:var(--press);color:var(--txt)}
 .step button:disabled{opacity:.25;cursor:default}
 .step span{flex:1;text-align:center;font-weight:700;font-size:17px;font-family:var(--mono);color:var(--txt)}
-.fit{max-height:320px;overflow-y:auto;-webkit-overflow-scrolling:touch;margin:0 -4px}
+.fit{max-height:320px;overflow:auto;-webkit-overflow-scrolling:touch;margin:0 -4px}
 .fit table{width:100%;border-collapse:collapse;font-size:13px}
 @media (max-width:460px){
   .fit{margin-left:-12px;margin-right:-12px}
@@ -219,8 +219,9 @@ td .eur{display:block;font-size:11.5px;font-weight:600;color:var(--dim);margin-t
 .ck-hint{margin-top:7px;font-size:12px}
 .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-left:5px;vertical-align:middle}
 .dot-ok{background:var(--win-v)} .dot-part{background:var(--warn-v)} .dot-bad{background:var(--loss-v)}
-.del{background:transparent;border:0;color:var(--faint);font:600 15px Inter,sans-serif;line-height:1;
-  padding:4px 7px;border-radius:7px;cursor:pointer;flex:0 0 auto}
+.del{background:transparent;border:0;color:var(--dim);font:600 15px Inter,sans-serif;line-height:1;
+  padding:4px 7px;border-radius:7px;cursor:pointer;flex:0 0 auto;
+  min-height:32px;min-width:32px}
 .del:active{background:var(--loss-bg);color:var(--loss)}
 .del.arm{background:var(--loss-bg);color:var(--loss);font-size:11px;font-weight:700;padding:4px 9px}
 .wipebar{margin-top:4px}
@@ -289,7 +290,7 @@ svg.curba{width:100%;height:170px;display:block;overflow:visible}
 @media (min-width:900px){ .cal .cell .wr{font-size:12.5px} }
 @media (min-width:1400px){ .cal .cell .wr{font-size:14px} }
 .cal .cell .v{font-weight:700;font-size:11px;font-family:var(--mono);line-height:1.15;text-align:right;word-break:break-all}
-.cal .cell .s{font-size:9px;color:var(--faint);text-align:right;line-height:1.1}
+.cal .cell .s{font-size:9px;color:var(--dim);text-align:right;line-height:1.1}
 /* căsuțele cresc odată cu ecranul, deci și cifrele din ele */
 @media (min-width:600px){
   .cal .cell .v{font-size:13px}
@@ -540,11 +541,13 @@ svg{display:block;width:100%;height:auto}
 
   <div class="card">
     <h2>Tranzacții</h2>
-    <div class="scroll"><table class="tbl" id="trTbl"></table></div>
-    <div class="btns" style="margin-top:12px">
+    <!-- Butoanele stau deasupra tabelului: la 25 de rânduri, de jos nu se mai
+         vedeau fără să derulezi tot. -->
+    <div class="btns" style="margin:0 0 12px">
       <button class="btn btn-g" id="bUndo" data-act="undo">Șterge ultima</button>
       <button class="btn btn-g" id="bReset" data-act="reset">Sesiune nouă</button>
     </div>
+    <div class="scroll"><table class="tbl" id="trTbl"></table></div>
   </div>
 
 </section>
@@ -878,7 +881,14 @@ svg{display:block;width:100%;height:auto}
    (t trades used, j wins). Verified against Algo!N2:Q12.
    ============================================================ */
 const INF = Infinity;
+/* Matricea depinde doar de N, K și payout — aceleași trei numere dau mereu
+   aceeași matrice. Tabelul „Unde te încadrezi" o rezidea de 59 de ori la
+   fiecare deschidere a Setărilor. O ținem minte; nimeni nu o modifică. */
+const _matrici = new Map();
 function buildMatrix(N, K, R){
+  const cheie = N+'|'+K+'|'+R;
+  const gata = _matrici.get(cheie);
+  if (gata) return gata;
   const M = new Map(), key = (t,j) => t+':'+j;
   for (let t=N; t>=0; t--) for (let j=K; j>=0; j--){
     let v;
@@ -888,7 +898,10 @@ function buildMatrix(N, K, R){
     else { const a=M.get(key(t+1,j)), b=M.get(key(t+1,j+1)); v = (R*a*b)/(a+(R-1)*b); }
     M.set(key(t,j), v);
   }
-  return { get:(t,j)=>M.get(t+':'+j) };
+  const rez = { get:(t,j)=>M.get(t+':'+j) };
+  if (_matrici.size > 400) _matrici.clear();
+  _matrici.set(cheie, rez);
+  return rez;
 }
 function stakeFrac(M,t,j,R){
   const a=M.get(t+1,j), b=M.get(t+1,j+1);
@@ -910,10 +923,14 @@ const breakEven = payout => 1/(1+payout);
 function parseBani(txt){
   if (typeof txt === 'number') return isFinite(txt) ? txt : NaN;
   let t = String(txt == null ? '' : txt)
-    .replace(/[\s\u00a0\u202f]/g,'')
-    .replace(/[^\d.,+-]/g,'');
+    .replace(/[\s\u00a0\u202f]/g,'');
+  /* „1e3" nu e o sumă: literele erau tăiate și rămânea 13. */
+  if (/[a-zA-Z]/.test(t.replace(/^[^\d]*|[^\d]*$/g,''))) return NaN;
+  t = t.replace(/[^\d.,+-]/g,'');
   if (!t || !/\d/.test(t)) return NaN;
   const semn = t.startsWith('-') ? -1 : 1;
+  /* Un singur semn, la început. „--5" sau „5-3" nu sunt sume. */
+  if (/[+-]/.test(t.slice(1)) || /^[+-]{2}/.test(t)) return NaN;
   t = t.replace(/[+-]/g,'');
   const ultVirg = t.lastIndexOf(','), ultPunct = t.lastIndexOf('.');
   if (ultVirg >= 0 && ultPunct >= 0){
@@ -995,7 +1012,7 @@ function replay(cfg){
 
 /* Exact distribution of one session's outcome multiplier.
    Enumerates every path (at most 2^N), so these are not estimates. */
-function sessionDist(p, N, K, payout, slPct, slMode){
+function sessionDist_(p, N, K, payout, slPct, slMode){
   const R=1+payout, M=buildMatrix(N,K,R), maxL=1+N-K;
   const hardStop = slMode==='stop' && slPct>0, stopAt = 1-slPct;
   const out=[]; let nodes=0, truncated=false;
@@ -1017,11 +1034,34 @@ function sessionDist(p, N, K, payout, slPct, slMode){
   let ev=0, ok=0, worst=Infinity;
   for (const [m,pr] of out){ ev += pr*(m-1); worst = Math.min(worst,m); }
   for (const [m,pr] of out) if (m >= 1+ (M.get(0,0)-1) - 1e-9) ok += pr;
-  return { paths:out, ev, okProb:ok, worst, truncated };
+  return { paths:out, ev, okProb:ok, worst, truncated,
+           cheie:'d'+[p,N,K,payout,slPct,slMode].join(',') };
 }
 
 /* Ruin probability over n sessions, sampling the exact distribution. */
-function ruinCurve(dist, horizons, runs){
+/* sessionDist și ruinCurve nu se uită deloc la istoricul tău: depind numai de
+   N, K, payout, stop loss și rata presupusă. Erau refăcute la fiecare deschidere
+   a tabului Analiză — 0,9 secunde de așteptare degeaba. Le ținem minte. */
+const _memo = new Map();
+function memoizeaza(nume, f){
+  return function(){
+    const cheie = nume+'|'+JSON.stringify([...arguments].map(x=>{
+      if (!x || typeof x!=='object') return x;
+      if (x.cheie) return x.cheie;                                  // sessionDist își spune numele
+      if (Array.isArray(x) && x.every(y=>y==null||typeof y!=='object')) return x;
+      return '?';                                                   // altceva: nu memorăm
+    }));
+    if (cheie.indexOf('?')<0 && _memo.has(cheie)) return _memo.get(cheie);
+    const v = f.apply(this, arguments);
+    if (cheie.indexOf('?')<0){
+      if (_memo.size > 60) _memo.clear();
+      _memo.set(cheie, v);
+    }
+    return v;
+  };
+}
+
+function ruinCurve_(dist, horizons, runs){
   const cum=[], mult=[]; let acc=0;
   for (const [m,pr] of dist.paths){ acc+=pr; cum.push(acc); mult.push(m); }
   const pick = () => {
@@ -1041,6 +1081,11 @@ function ruinCurve(dist, horizons, runs){
     return { H, ruin:ruin/runs, med:ends[runs>>1] };
   });
 }
+const ruinCurve   = memoizeaza('ruin', ruinCurve_);
+let ruinCerere = 0;
+/* e deja calculat pentru parametrii ăștia? */
+function ruinGata(d, h, runs){ return _memo.has('ruin|'+JSON.stringify([d.cheie, h, runs])); }
+const sessionDist = memoizeaza('dist', sessionDist_);
 
 /* ============================================================
    STATE + STORAGE (per-person, private)
@@ -1927,7 +1972,10 @@ function renderJournal(){
   for (const L of lista){
   const lunaDeschisa = openMonths.has(L.mk);
   let hl='';
-  for (const d of L.zile){
+  /* O lună strânsă nu-și construiește conținutul: pe 220 de sesiuni, lista
+     completă însemna peste o secundă de așteptare pentru zile pe care nici
+     măcar nu le vezi. Se construiește când o deschizi. */
+  for (const d of (lunaDeschisa ? L.zile : [])){
     const open = openDays.has(d.key);
     const span = d.nSessions>1 ? `${hhmm(d.firstTs)}–${hhmm(d.lastTs)}` : hhmm(d.firstTs);
     let inner='';
@@ -2980,15 +3028,27 @@ function renderAnalysis(){
         : `E <b>negativă</b>, adică pe termen lung sistemul pierde oricât de multe sesiuni reușite ai la rând.`);
   })();
 
-  const rc = ruinCurve(d, [20,50,100,200], 12000);
-  let h=`<thead><tr><th>Sesiuni</th><th>Risc de ruină</th><th>Rezultat median</th></tr></thead><tbody>`;
-  for (const r of rc){
-    const c = r.ruin>0.5?'down':r.ruin>0.15?'':'up';
-    h+=`<tr><td class="muted">${r.H}</td>
-        <td class="mono ${c}">${pct(r.ruin,1)}</td>
-        <td class="mono">${r.med<0.01?'0':r.med.toFixed(2)+'×'}</td></tr>`;
+  /* Riscul de ruină e 48.000 de sesiuni simulate: aproape o secundă prima dată
+     pentru un set de parametri. Desenăm restul tabului imediat și îl umplem
+     după aceea, ca să nu stai cu ecranul blocat. A doua oară e din memorie. */
+  const taiaRuina = rc => {
+    let h=`<thead><tr><th>Sesiuni</th><th>Risc de ruină</th><th>Rezultat median</th></tr></thead><tbody>`;
+    for (const r of rc){
+      const c = r.ruin>0.5?'down':r.ruin>0.15?'':'up';
+      h+=`<tr><td class="muted">${r.H}</td>
+          <td class="mono ${c}">${pct(r.ruin,1)}</td>
+          <td class="mono">${r.med<0.01?'0':r.med.toFixed(2)+'×'}</td></tr>`;
+    }
+    const el=$('#ruinTbl'); if (el) el.innerHTML=h+'</tbody>';
+  };
+  if (ruinGata(d, [20,50,100,200], 12000)){
+    taiaRuina(ruinCurve(d, [20,50,100,200], 12000));
+  } else {
+    $('#ruinTbl').innerHTML='<tbody><tr><td class="muted">Se simulează 48.000 de sesiuni…</td></tr></tbody>';
+    const semn = ++ruinCerere;
+    setTimeout(()=>{ const rc=ruinCurve(d, [20,50,100,200], 12000);
+                     if (semn===ruinCerere) taiaRuina(rc); }, 30);
   }
-  $('#ruinTbl').innerHTML=h+'</tbody>';
   $('#escChart').innerHTML=escChart(); $('#escNote').innerHTML=escNote();
   trendChart(); clockCharts();
   $('#aWipe').innerHTML = wipeBtn();
@@ -3277,6 +3337,7 @@ function resetSession(){
 function switchTab(t){
   document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on', x.dataset.t===t));
   document.querySelectorAll('section').forEach(sx=>sx.classList.toggle('on', sx.id==='tab-'+t));
+  curataTabul(t);                       // dacă s-a schimbat ceva cât era ascuns, îl refacem acum
   if (t==='s') render();
   if (t==='a') renderAnalysis();
   if (t==='j') renderJournal();
@@ -3587,14 +3648,29 @@ window.addEventListener('unhandledrejection', e=>showErr('async', String(e.reaso
 function render(){
   try{ render_(); }catch(e){ showErr('render', e&&e.message||String(e)); throw e; }
 }
+/* Jurnalul (220 de sesiuni) și Setările costă împreună o jumătate de secundă.
+   Erau redesenate la fiecare apăsare pe CÂȘTIG, chiar dacă erau ascunse în
+   spatele altui tab. Acum le însemnăm ca „de refăcut" și le desenăm atunci
+   când chiar deschizi tabul lor. */
+const MURDAR = new Set();
+const GREU = {
+  j: () => renderJournal(),
+  z: () => renderDays(),
+  a: () => renderAnalysis(),
+  c: () => { renderSettings(); renderSync(); randUndo(); }
+};
+function tabulActiv(){ const a=document.querySelector('nav button.on'); return a ? a.dataset.t : 's'; }
+function curataTabul(t){ if (MURDAR.has(t) && GREU[t]){ MURDAR.delete(t); GREU[t](); } }
+
 function render_(){
   const r=calc();
   renderHeader(r); renderBanner(r); renderNext(r);
   renderTarget(r); renderTrades(r); renderDayGoal();
-  renderJournal(); renderDays(); renderSettings(); renderSync(); randUndo();
-  const act=document.querySelector('nav button.on');
-  if (act && act.dataset.t==='a') renderAnalysis();
+  const t=tabulActiv();
+  for (const k in GREU){ if (k===t){ MURDAR.delete(k); GREU[k](); } else MURDAR.add(k); }
 }
+/* Pentru teste și pentru orice are nevoie de tot, dintr-o dată. */
+function renderTot(){ render(); for (const k in GREU){ MURDAR.delete(k); GREU[k](); } }
 
 /* ============================================================
    SINCRONIZARE (Firebase)
@@ -3826,9 +3902,9 @@ function renderSync(){
 }
 
 try{
-  $('#hb').textContent = 'JS activ \u2713  build 73 \u00b7 PWA  \u00b7  apăsări: 0';
+  $('#hb').textContent = 'JS activ \u2713  build 76 \u00b7 PWA  \u00b7  apăsări: 0';
   let taps=0;
-  document.addEventListener('click', ()=>{ taps++; $('#hb').textContent='JS activ \u2713  build 73 \u00b7 PWA  \u00b7  apăsări: '+taps; }, true);
+  document.addEventListener('click', ()=>{ taps++; $('#hb').textContent='JS activ \u2713  build 76 \u00b7 PWA  \u00b7  apăsări: '+taps; }, true);
 }catch(e){}
 
 if ('serviceWorker' in navigator){
