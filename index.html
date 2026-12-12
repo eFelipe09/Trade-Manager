@@ -850,6 +850,20 @@ svg{display:block;width:100%;height:auto}
   </div>
 
   <div class="card">
+    <h2>Depuneri și retrageri</h2>
+    <div class="note" style="margin-bottom:10px">Banii scoși din cont nu sunt o pierdere, iar cei puși nu sunt un câștig. Treci-i aici și balanța rămâne potrivită cu brokerul, fără să-ți strice profitul, procentele sau winrate-ul.</div>
+    <div class="edit">
+      <div class="f"><label for="cashVal">Suma</label>
+        <input id="cashVal" type="text" inputmode="decimal" placeholder="50,00"></div>
+    </div>
+    <div class="grid" style="margin-bottom:12px">
+      <button class="btn btn-a" data-act="cashOut">Am scos bani</button>
+      <button class="btn btn-g" data-act="cashIn">Am pus bani</button>
+    </div>
+    <div id="cashBox"></div>
+  </div>
+
+  <div class="card">
     <h2>Potrivirea cu brokerul</h2>
     <div id="reconBox"></div>
     <div class="fld" style="margin:11px 0 0"><label>Balanța de la broker, acum</label>
@@ -1152,16 +1166,21 @@ function monthStats(mk){
   let w=0,l=0;
   for (const s of ss){
     const tr=s.trades||[];
+    if (esteCash(s)) continue;
     if (tr.length) for (const t of tr) (t.result==='W'?w++:l++);
     else { w += Number(s.wins)||0; l += Number(s.losses)||0; }   // imported day
   }
   if (!mk || mk===thisMonth()) for (const t of ((S.current&&S.current.trades)||[])) (t.result==='W'?w++:l++);
-  const dayset=new Set(ss.map(x=>dayKey(x.date)));
-  const pl=ss.reduce((a,x)=>a+(x.end-x.start),0);
-  let peak=ss.length?ss[0].start:0, dd=0;
-  for (const x of ss){ peak=Math.max(peak,x.end); if(peak>0) dd=Math.max(dd,(peak-x.end)/peak); }
-  return { mk, sessions:ss, nSessions:ss.length, days:dayset.size,
-           w, l, n:w+l, rate:(w+l)?w/(w+l):null, pl, dd,
+  const dayset=new Set(ss.filter(x=>!esteCash(x)).map(x=>dayKey(x.date)));
+  const pl=ss.reduce((a,x)=>a+profitSes(x),0);
+  const cash=ss.reduce((a,x)=>a+sumaCash(x),0);
+  /* Scăderea maximă se măsoară pe curba fără mișcări de bani: altfel o
+     retragere de o mie arăta ca o prăbușire a contului. */
+  let peak=ss.length?ss[0].start:0, dd=0, virtual=ss.length?ss[0].start:0;
+  for (const x of ss){ virtual += profitSes(x);
+    peak=Math.max(peak,virtual); if(peak>0) dd=Math.max(dd,(peak-virtual)/peak); }
+  return { mk, sessions:ss, nSessions:ss.filter(x=>!esteCash(x)).length, days:dayset.size,
+           w, l, n:w+l, rate:(w+l)?w/(w+l):null, pl, dd, cash,
            start: ss.length?ss[0].start:null, end: ss.length?ss[ss.length-1].end:null };
 }
 const hhmm = ts => (ts==null||!isFinite(ts)) ? '' :
@@ -1208,6 +1227,18 @@ function wrCls(w, l, payout){
   return r > prag ? 'up' : (r < prag ? 'down' : '');
 }
 
+/* ============================================================
+   DEPUNERI ȘI RETRAGERI
+   Banii scoși din cont nu sunt o pierdere din tranzacționat, iar banii puși
+   nu sunt un câștig. Mișcă balanța, ca să rămâi potrivit cu brokerul, dar
+   stau în afara oricărei socoteli de profit, procent sau winrate.
+   O mișcare e un rând de sesiune cu `cash` — suma cu semn.
+   ============================================================ */
+const esteCash = s => isFinite(Number(s && s.cash)) && Number(s.cash) !== 0;
+const sumaCash = s => esteCash(s) ? Number(s.cash) : 0;
+/* Profitul adevărat al unui rând: cât a mișcat, fără banii băgați sau scoși. */
+const profitSes = s => (Number(s.end)-Number(s.start)) - sumaCash(s);
+
 function days(){
   const map=new Map();
   for (const s of S.sessions){
@@ -1221,15 +1252,18 @@ function days(){
     const meta = S.dayMeta[k] || {};
     let w=0,l=0;
     for (const s of ss){
+      if (esteCash(s)) continue;                                  // nu e tranzacționare
       const tr=s.trades||[];
       if (tr.length) for (const t of tr) (t.result==='W'?w++:l++);
       else { w += Number(s.wins)||0; l += Number(s.losses)||0; }  // imported day
     }
+    const cash = ss.reduce((a,x)=>a+sumaCash(x),0);
+    const plZi = (ss[ss.length-1].end - ss[0].start) - cash;
     out.push({ key:k, sessions:ss, meta,
       start: ss[0].start, end: ss[ss.length-1].end,
-      pl: ss[ss.length-1].end - ss[0].start,
-      pct: ss[0].start ? (ss[ss.length-1].end - ss[0].start)/ss[0].start : 0,
-      wins:w, losses:l, nSessions:ss.length,
+      pl: plZi, cash,
+      pct: ss[0].start ? plZi/ss[0].start : 0,
+      wins:w, losses:l, nSessions:ss.filter(x=>!esteCash(x)).length,
       payout: (()=>{ for (let i=ss.length-1;i>=0;i--){ const p=Number(ss[i].payout);
                        if (isFinite(p) && p>0) return p; } return S.settings.payout; })(),
       firstTs: ss[0].date, lastTs: ss[ss.length-1].date,
@@ -1421,6 +1455,7 @@ function normSessions(arr){
       && isFinite(Number(x.start)) && isFinite(Number(x.end)))
     .map((x,i) => ({ ...x,
       start:Number(x.start), end:Number(x.end),
+      cash: isFinite(Number(x.cash)) ? Number(x.cash) : undefined,
       n: isFinite(Number(x.n)) ? Number(x.n) : i+1,
       date: x.date || Date.now(),
       wins: Number(x.wins)||0, losses: Number(x.losses)||0,
@@ -1586,7 +1621,7 @@ function ziuaAzi(){
   const d=days().find(x=>x.key===k);
   const c=cur(), r=calc();
   const start = d ? d.start : c.startBalance;
-  const inchis = d ? (d.end-d.start) : 0;
+  const inchis = d ? d.pl : 0;                                  // fără depuneri/retrageri
   const deschis = r.pl || 0;
   const pl = round2(inchis+deschis);
   return { k, start, pl, pct: start>0 ? pl/start : 0,
@@ -1814,6 +1849,9 @@ function renderToday(){
       <div class="kv"><div class="k">Randament</div><div class="v mono ${cls(d.pct)}">${d.pct>=0?'+':''}${pct(d.pct)}</div></div>
       <div class="kv"><div class="k">Start → acum</div><div class="v mono sm">${money(d.start)} → ${money(d.end)}</div></div>
       <div class="kv"><div class="k">Sesiuni · tranzacții</div><div class="v mono sm">${d.nSessions} · ${d.wins+d.losses}</div></div>
+      ${d.cash ? `<div class="kv"><div class="k">${d.cash<0?'Retras azi':'Depus azi'}</div>
+        <div class="v mono"><span class="${d.cash<0?'down':'up'}">${money(Math.abs(d.cash))}</span>
+        <span class="sub">nu intră în profitul zilei</span></div></div>` : ''}
       <div class="kv"><div class="k">Winrate azi</div><div class="v mono"><span class="${wrCls(d.wins,d.losses,d.payout)}">${wrText(d.wins,d.losses)}</span><span class="sub">${d.wins} din ${d.wins+d.losses} tranzacții</span></div></div>
     </div>
     ${d.closed
@@ -1864,7 +1902,7 @@ function renderCalendar(){
          <span class="ic">${sel.pl>0?'&#9650;':(sel.pl<0?'&#9660;':'&#8226;')}</span><span>
          <b>${dayLabel(sel.key)} · ${sgn(sel.pl)} (${sel.pct>=0?'+':''}${pct(sel.pct)})</b>
          ${plural(sel.nSessions,'sesiune','sesiuni')} · ${plural(sel.wins,'câștig','câștiguri')}, ${plural(sel.losses,'pierdere','pierderi')} ·
-         winrate <b>${wrText(sel.wins,sel.losses)}</b> ·
+         winrate <b>${wrText(sel.wins,sel.losses)}</b> ·${sel.cash ? ` ${sel.cash<0?'retras':'depus'} <b>${money(Math.abs(sel.cash))}</b> ·` : ''}
          ${money(sel.start)} → ${money(sel.end)}
          </span></div>`
     : (monthDays
@@ -1978,11 +2016,12 @@ function renderJournal(){
     $('#eqChart').innerHTML='<div class="empty">Nicio sesiune înregistrată încă.</div>';
     return;
   }
-  const pl  = ss.reduce((a,x)=>a+(x.end-x.start),0);
-  const won = ss.filter(x=>x.end>x.start).length;
+  const sesT = ss.filter(x=>!esteCash(x));                      // mișcările de bani nu sunt sesiuni
+  const pl  = ss.reduce((a,x)=>a+profitSes(x),0);
+  const won = sesT.filter(x=>profitSes(x)>0).length;
   $('#jPl').innerHTML = `<span class="${cls(pl)}">${sgn(pl)}</span>`;
-  $('#jWr').textContent = pct(won/ss.length,1);
-  $('#jWl').textContent = won+' / '+(ss.length-won);
+  $('#jWr').textContent = sesT.length ? pct(won/sesT.length,1) : '—';
+  $('#jWl').textContent = won+' / '+(sesT.length-won);
   $('#jStart').textContent = money(ss[0].start);
 
   const idxOf = new Map(ss.map((x,i)=>[x,i]));
@@ -2013,7 +2052,8 @@ function renderJournal(){
     const ord = new Map(d.sessions.map((x,ix)=>[x,ix+1]));   // position within the day
     for (const sess of [...d.sessions].reverse()){
       const i = idxOf.get(sess), so = openSess.has(i);
-      const L = sess.adj ? ['AJUSTARE','n'] : (SLBL[sess.status] || ['?','n']);
+      const L = esteCash(sess) ? (Number(sess.cash)<0 ? ['RETRAGERE','n'] : ['DEPUNERE','n'])
+              : sess.adj ? ['AJUSTARE','n'] : (SLBL[sess.status] || ['?','n']);
       let rows='', bal = sess.start;
       (sess.trades||[]).forEach((t,ti)=>{
         bal += (t.ret!=null ? t.ret : 0);
@@ -2221,7 +2261,8 @@ function trendChart(){
    doar spune ce a găsit. */
 const EPSC = 0.005;                                   // jumătate de cent
 const round4 = v => Math.round((v + Number.EPSILON) * 10000) / 10000;
-const sesPL = s => { const tr=s.trades||[];
+const sesPL = s => { if (esteCash(s)) return Number(s.cash);
+  const tr=s.trades||[];
   return tr.length ? tr.reduce((x,t)=>x+(Number(t.ret)||0),0) : (s.end-s.start); };
 
 function dataCheck(){
@@ -2458,6 +2499,50 @@ function alinieazaLaBroker(){
   saveLog(); dbSet('settings',S.settings); dbSet('current',S.current);
   render();
   note('Ajustare de '+sgn(dif)+' adăugată în jurnal. Balanța e acum '+money(la));
+}
+
+/* Depunere sau retragere: mută balanța și lasă urmă în jurnal, dar nu intră
+   în niciun profit. Semnul decide: +1 depui, -1 scoți. */
+function miscaBani(semn){
+  const el=$('#cashVal'); if (!el) return;
+  const v=parseBani(el.value);
+  if (!isFinite(v) || v<=0 || v>1e9){ note('N-am înțeles suma. Scrie-o ca 50 sau 50,25'); return; }
+  if ((S.current&&S.current.trades||[]).length){
+    note('Ai o sesiune în curs — închide-o întâi.'); return;
+  }
+  const ses=[...S.sessions].sort((a,b)=>a.date-b.date);
+  const de = ses.length ? round4(ses[ses.length-1].end) : round4(S.settings.cap);
+  const suma = round2(semn*v);
+  if (semn < 0 && round4(de + suma) < -0.005){
+    note('Nu poți scoate mai mult decât ai: ' + money(de)); return;
+  }
+  const la = round2(de + suma);
+  S.sessions.push({ n:sessionsToday()+1, date:Date.now(), start:de, end:la,
+                    wins:0, losses:0, status:'closed', cash:suma, trades:[] });
+  S.settings.cap = la;
+  S.current = { startBalance:la, trades:[], n:sessionsToday()+1 };
+  saveLog(); dbSet('settings',S.settings); dbSet('current',S.current);
+  el.value='';
+  render();
+  note((semn<0?'Retragere de ':'Depunere de ')+money(Math.abs(suma))+'. Balanța e acum '+money(la));
+}
+
+function renderCash(){
+  const box=$('#cashBox'); if (!box) return;
+  const list=[...S.sessions].filter(esteCash).sort((a,b)=>b.date-a.date);
+  if (!list.length){
+    box.innerHTML='<div class="empty">Nicio depunere sau retragere încă.</div>';
+    return;
+  }
+  const total=list.reduce((a,x)=>a+Number(x.cash),0);
+  box.innerHTML = list.slice(0,8).map(x=>{
+    const scos = Number(x.cash) < 0;
+    return `<div class="ck-row"><span>${dayShort(dayKey(x.date))} ${hhmm(x.date)}</span>
+      <span class="mono ${scos?'down':'up'}">${scos?'retras ':'depus '}${money(Math.abs(x.cash))}</span></div>`;
+  }).join('') +
+  `<div class="note" style="margin-top:8px">${list.length>8?'Cele mai recente 8 din '+list.length+'. ':''}`+
+  `În total ${total<0?'ai scos':'ai pus'} <b>${money(Math.abs(total))}</b>. `+
+  `Suma asta nu apare în niciun profit, procent sau winrate.</div>`;
 }
 
 function salveazaRecon(){
@@ -3397,6 +3482,7 @@ function switchTab(t){
   if (t==='j') renderJournal();
   if (t==='z') renderDays();
   if (t==='k') renderComp();
+  if (t==='c') renderCash();
   if (t==='c'){ renderFit(); renderRecon(); renderIstoric();
     semnalProbleme=null; pictSemnal(); }
   try{ window.scrollTo(0,0); }catch(e){}
@@ -3540,6 +3626,8 @@ const ACTS = {
     openSess.has(i) ? openSess.delete(i) : openSess.add(i); renderJournal(); },
   runCheck,
   recon: salveazaRecon,
+  cashOut: ()=>miscaBani(-1),
+  cashIn:  ()=>miscaBani(+1),
   inapoi: anuleaza,
   inainteAct: refa,
   cmIa: ()=>{
@@ -3723,7 +3811,7 @@ const GREU = {
   j: () => renderJournal(),
   z: () => renderDays(),
   a: () => renderAnalysis(),
-  c: () => { renderSettings(); renderSync(); randUndo(); }
+  c: () => { renderSettings(); renderSync(); randUndo(); renderCash(); }
 };
 function tabulActiv(){ const a=document.querySelector('nav button.on'); return a ? a.dataset.t : 's'; }
 function curataTabul(t){ if (MURDAR.has(t) && GREU[t]){ MURDAR.delete(t); GREU[t](); } }
@@ -3968,9 +4056,9 @@ function renderSync(){
 }
 
 try{
-  $('#hb').textContent = 'JS activ \u2713  build 77 \u00b7 PWA  \u00b7  apăsări: 0';
+  $('#hb').textContent = 'JS activ \u2713  build 78 \u00b7 PWA  \u00b7  apăsări: 0';
   let taps=0;
-  document.addEventListener('click', ()=>{ taps++; $('#hb').textContent='JS activ \u2713  build 77 \u00b7 PWA  \u00b7  apăsări: '+taps; }, true);
+  document.addEventListener('click', ()=>{ taps++; $('#hb').textContent='JS activ \u2713  build 78 \u00b7 PWA  \u00b7  apăsări: '+taps; }, true);
 }catch(e){}
 
 if ('serviceWorker' in navigator){
