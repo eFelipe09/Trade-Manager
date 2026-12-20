@@ -170,6 +170,11 @@ td .eur{display:block;font-size:11.5px;font-weight:600;color:var(--dim);margin-t
   color:var(--faint);font-weight:700;margin-bottom:3px}
 .next .req b{font-weight:600;font-size:18px;font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--txt)}
 .next .req b .sep{color:var(--faint);font-weight:400;padding:0 3px}
+/* Sub cifrele de plan, cum merge de fapt sesiunea: câte au ieșit bine din
+   câte ai pus. Verde peste pragul de rentabilitate, roșu sub el. */
+.next .req .wrs{display:block;margin-top:3px;font-size:11.5px;font-weight:700;
+  font-family:var(--mono);font-variant-numeric:tabular-nums}
+.next .req .wrs.wrgol{color:var(--faint);font-weight:600;font-family:inherit;font-size:10.5px}
 /* numărul: în timpul sesiunii e singurul lucru la care te uiți */
 .stake{display:flex;flex-direction:column;align-items:center;gap:7px;margin-bottom:4px}
 .stake .amt{font-size:58px;font-weight:500;letter-spacing:-.045em;line-height:1}
@@ -752,6 +757,7 @@ svg{display:block;width:100%;height:auto}
         <div class="step"><button id="kDn" data-act="stepK" data-d="-1">−</button><span id="sK">—</span><button id="kUp" data-act="stepK" data-d="1">+</button></div>
       </div>
     </div>
+    <div class="note" id="kNote" style="margin:-4px 0 12px"></div>
     <div class="row2">
       <div class="fld"><label>Payout %</label><input id="pPay" inputmode="decimal" autocomplete="off"></div>
       <div class="fld"><label>Stop loss %</label><input id="pSl" inputmode="decimal" autocomplete="off"></div>
@@ -1554,7 +1560,17 @@ function renderNext(r){
     <div class="top">
       <span class="no">Tranzacția ${row.no} din ${st.N}</span>
       <span class="req"><span class="rl">Câștiguri / Rămase</span>
-        <b>${st.K - r.wins}<span class="sep">/</span>${st.N - r.used}</b></span>
+        <b>${st.K - r.wins}<span class="sep">/</span>${st.N - r.used}</b>
+        ${(()=>{ /* procentul fracției de deasupra: din câte ți-au mai rămas,
+                     câte trebuie să iasă bine. Se mișcă singur pe măsură ce
+                     joci — dacă pierzi, cere mai mult. Verde sub pragul de
+                     rentabilitate, roșu peste. */
+            const nev=st.K-r.wins, ram=st.N-r.used;
+            if (ram<=0 || nev<=0) return '';
+            const cerut=nev/ram, prag=1/(1+st.payout);
+            const c = cerut<prag ? 'up' : cerut>prag ? 'down' : '';
+            return `<span class="wrs ${c}">${pct(Math.min(cerut,1),1)}</span>`;
+          })()}</span>
     </div>
     <div class="stake">
       <span class="amt mono">${money(row.suggested)}</span>
@@ -3370,6 +3386,21 @@ function renderSettings(){
   $('#pSlMode').value=st.slMode;
   const R=1+st.payout, M=buildMatrix(st.N,st.K,R);
   const be=breakEven(st.payout);
+  /* Cât de mult îți cere planul: câte din tranzacțiile sesiunii trebuie să iasă
+     bine. Verde dacă îți cere mai puțin decât pragul de rentabilitate, roșu dacă
+     îți cere mai mult. Lângă el punem și rata ta adevărată, pentru că aia
+     decide dacă ajungi la țintă, nu pragul. */
+  const cerut = st.N ? st.K/st.N : 0;
+  const tot = monthStats(null);
+  const cls2 = cerut < be ? 'up' : cerut > be ? 'down' : '';
+  $('#kNote').innerHTML =
+    `<b>${st.K} din ${st.N}</b> — îți cere <b class="${cls2}">${pct(cerut,1)}</b> rată de câștig, `+
+    `față de pragul de <b>${pct(be,1)}</b>.`+
+    (tot && tot.n >= 30
+      ? ` Rata ta până acum: <b class="${tot.rate>cerut?'up':'down'}">${pct(tot.rate,1)}</b> `+
+        `din ${nr(tot.n)}tranzacții — ${tot.rate>cerut
+          ? 'peste cât îți cere planul.' : 'sub cât îți cere planul.'}`
+      : '');
   $('#cNote').innerHTML = `Cu acești parametri: țintă <b>+${pct(M.get(0,0)-1)}</b> `+
     `(<b>+${money(round2((M.get(0,0)-1)*cur().startBalance))}</b>) per sesiune, `+
     `prima miză <b>${pct(stakeFrac(M,0,0,R),2)}</b> din balanță, lichidare după <b>${1+st.N-st.K}</b> pierderi. `+
@@ -4056,9 +4087,9 @@ function renderSync(){
 }
 
 try{
-  $('#hb').textContent = 'JS activ \u2713  build 78 \u00b7 PWA  \u00b7  apăsări: 0';
+  $('#hb').textContent = 'JS activ \u2713  build 82 \u00b7 PWA  \u00b7  apăsări: 0';
   let taps=0;
-  document.addEventListener('click', ()=>{ taps++; $('#hb').textContent='JS activ \u2713  build 78 \u00b7 PWA  \u00b7  apăsări: '+taps; }, true);
+  document.addEventListener('click', ()=>{ taps++; $('#hb').textContent='JS activ \u2713  build 82 \u00b7 PWA  \u00b7  apăsări: '+taps; }, true);
 }catch(e){}
 
 if ('serviceWorker' in navigator){
