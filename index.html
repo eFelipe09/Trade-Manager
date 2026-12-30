@@ -955,6 +955,8 @@ function parseBani(txt){
   if (/[a-zA-Z]/.test(t.replace(/^[^\d]*|[^\d]*$/g,''))) return NaN;
   t = t.replace(/[^\d.,+-]/g,'');
   if (!t || !/\d/.test(t)) return NaN;
+  /* Două separatoare lipite („1,,5", „1..5") nu sunt o sumă — treceau ca 1,5. */
+  if (/[.,]{2,}/.test(t)) return NaN;
   const semn = t.startsWith('-') ? -1 : 1;
   /* Un singur semn, la început. „--5" sau „5-3" nu sunt sume. */
   if (/[+-]/.test(t.slice(1)) || /^[+-]{2}/.test(t)) return NaN;
@@ -4087,9 +4089,9 @@ function renderSync(){
 }
 
 try{
-  $('#hb').textContent = 'JS activ \u2713  build 82 \u00b7 PWA  \u00b7  apăsări: 0';
+  $('#hb').textContent = 'JS activ \u2713  build 83 \u00b7 PWA  \u00b7  apăsări: 0';
   let taps=0;
-  document.addEventListener('click', ()=>{ taps++; $('#hb').textContent='JS activ \u2713  build 82 \u00b7 PWA  \u00b7  apăsări: '+taps; }, true);
+  document.addEventListener('click', ()=>{ taps++; $('#hb').textContent='JS activ \u2713  build 83 \u00b7 PWA  \u00b7  apăsări: '+taps; }, true);
 }catch(e){}
 
 if ('serviceWorker' in navigator){
