@@ -2838,7 +2838,14 @@ function relegLantul(ancora){
   if (!ses.length) return;
   let bal=round4(isFinite(ancora) ? ancora : ses[0].start);
   for (const s of ses){
-    const pl=sesPL(s);
+    /* Fiecare sesiune își păstrează exact câți bani a mișcat ea — diferența
+       dintre finalul și startul ei de acum. NU o recalculăm din tranzacții:
+       dacă o sesiune veche, importată, are finalul altfel decât suma
+       tranzacțiilor din ea, recalcularea i-ar schimba profitul și ți-ar muta
+       balanța, deși tu doar ai schimbat ziua. Pentru nepotriviri de felul ăsta
+       există „Recalculează finalurile" din Verificarea datelor, unde știi ce
+       faci. */
+    const pl=round4(Number(s.end)-Number(s.start));
     s.start=round4(bal); bal=round4(bal+pl); s.end=bal;
     if (s.N>0 && s.K>0 && s.K<s.N){
       try{ const M=buildMatrix(s.N,s.K,1+(s.payout!=null?s.payout:S.settings.payout));
@@ -4153,9 +4160,9 @@ function renderSync(){
 }
 
 try{
-  $('#hb').textContent = 'JS activ \u2713  build 84 \u00b7 PWA  \u00b7  apăsări: 0';
+  $('#hb').textContent = 'JS activ \u2713  build 85 \u00b7 PWA  \u00b7  apăsări: 0';
   let taps=0;
-  document.addEventListener('click', ()=>{ taps++; $('#hb').textContent='JS activ \u2713  build 84 \u00b7 PWA  \u00b7  apăsări: '+taps; }, true);
+  document.addEventListener('click', ()=>{ taps++; $('#hb').textContent='JS activ \u2713  build 85 \u00b7 PWA  \u00b7  apăsări: '+taps; }, true);
 }catch(e){}
 
 if ('serviceWorker' in navigator){
