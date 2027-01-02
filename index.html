@@ -264,6 +264,9 @@ td .eur{display:block;font-size:11.5px;font-weight:600;color:var(--dim);margin-t
 .sub-hd .ttl span:not(.pill){color:var(--faint);font-size:11.5px}
 .sub-body{display:none;padding:0 0 9px}
 .sub-grp.open .sub-body{display:block}
+.muta{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:2px 0 10px}
+.muta>span{font-size:12px;color:var(--dim);margin-right:2px}
+.muta .btn{padding:7px 11px;font-size:12.5px;flex:0 0 auto;white-space:nowrap}
 .trades-mini{width:100%;border-collapse:collapse;font-size:12.5px}
 .trades-mini td{padding:4px 5px;border-bottom:1px solid var(--hair);text-align:right}
 .trades-mini td:first-child{text-align:left;color:var(--faint);font-family:var(--mono)}
@@ -2089,7 +2092,13 @@ function renderJournal(){
             <span class="amt2 ${cls(sess.end-sess.start)}">${sgn(sess.end-sess.start)}</span>
             <button class="del${delArm==='sess:'+i?' arm':''}" data-act="delSess" data-i="${i}">${delArm==='sess:'+i?'sigur?':'✕'}</button>
           </div>
-          <div class="sub-body">${rows
+          <div class="sub-body">
+            <div class="muta">
+              <span>Mut-o în altă zi:</span>
+              <button class="btn btn-g" data-act="mutaSes" data-i="${i}" data-z="-1">‹ ${dayShort(dayKey(sess.date - 864e5))}</button>
+              <button class="btn btn-g" data-act="mutaSes" data-i="${i}" data-z="1">${dayShort(dayKey(sess.date + 864e5))} ›</button>
+            </div>
+            ${rows
             ? `<table class="trades-mini">${rows}</table>`
             : '<div class="note" style="margin:4px 0">Fără tranzacții salvate.</div>'}</div>
         </div>`;
@@ -2666,6 +2675,7 @@ const ACT_NUME = {
   win:'câștig adăugat', loss:'pierdere adăugată', undo:'ultima tranzacție ștearsă',
   reset:'sesiune resetată', log:'sesiune închisă', closeEarly:'sesiune închisă mai devreme',
   applyCap:'capital aplicat', delDay:'zi ștearsă', delSess:'sesiune ștearsă',
+  mutaSes:'sesiune mutată în altă zi',
   clearAll:'istoric șters', endDay:'zi încheiată', reopenDay:'zi redeschisă',
   istGol:'istoric setări golit', alin:'aliniere cu brokerul', fix:'reparație',
   import:'import de date', wipe:'ștergere totală', recon:'potrivire salvată'
@@ -2811,6 +2821,59 @@ function fixDuplicat(dataSes){
   saveLog(); render();
   note('Rândul importat a fost șters. Verifică lanțul acum.');
   return 1;
+}
+
+/* ============================================================
+   MUTAREA UNEI SESIUNI ÎN ALTĂ ZI
+   Banii s-au mișcat deja — mutarea schimbă doar în ce zi e socotită.
+   După ce schimbăm data, relegăm tot lanțul: fiecare sesiune pornește
+   de unde s-a oprit cea dinainte, în noua ordine. Balanța finală rămâne
+   aceeași, fiindcă suma câștigurilor nu depinde de ordinea zilelor.
+   ============================================================ */
+/* `ancora` e balanța cu care a început tot istoricul. Trebuie dată din afară:
+   după o mutare, prima sesiune în ordinea datelor poate fi alta, iar dacă am
+   porni de la start-ul ei, tot lanțul s-ar muta cu profitul zilelor dinainte. */
+function relegLantul(ancora){
+  const ses=[...S.sessions].sort((a,b)=>a.date-b.date);
+  if (!ses.length) return;
+  let bal=round4(isFinite(ancora) ? ancora : ses[0].start);
+  for (const s of ses){
+    const pl=sesPL(s);
+    s.start=round4(bal); bal=round4(bal+pl); s.end=bal;
+    if (s.N>0 && s.K>0 && s.K<s.N){
+      try{ const M=buildMatrix(s.N,s.K,1+(s.payout!=null?s.payout:S.settings.payout));
+           s.goal=s.start*M.get(0,0);
+           if (s.slPct!=null) s.stop=round4(s.start*(1-s.slPct));
+      }catch(e){}
+    }
+  }
+  /* numerotăm sesiunile din fiecare zi de la 1, în ordinea orei */
+  const peZi={};
+  for (const s of ses){ const k=dayKey(s.date); peZi[k]=(peZi[k]||0)+1; s.n=peZi[k]; }
+  S.sessions=ses;
+  const live=(S.current&&S.current.trades||[]).length;
+  if (!live){
+    const v=round2(ses[ses.length-1].end);
+    S.settings.cap=v;
+    S.current={ startBalance:v, trades:[], n:sessionsToday()+1 };
+    dbSet('settings',S.settings); dbSet('current',S.current);
+  }
+  saveLog();
+}
+
+/* zile: −1 o mută cu o zi înapoi, +1 cu o zi înainte. Ora rămâne. */
+function mutaSesiune(i, zile){
+  const s=S.sessions[i]; if (!s) return;
+  const inOrdine=[...S.sessions].sort((a,b)=>a.date-b.date);
+  const ancora=round4(inOrdine[0].start);        // de unde a pornit tot, înainte de mutare
+  const vechi=dayKey(s.date);
+  const d=new Date(s.date); d.setDate(d.getDate()+zile);
+  s.date=d.getTime();
+  relegLantul(ancora);
+  const nou=dayKey(s.date);
+  openSess.clear();
+  render();
+  note('Sesiunea a trecut din '+dayShort(vechi)+' în '+dayShort(nou)+'. Balanța finală n-a fost atinsă.');
 }
 
 function repairChain(){
@@ -3614,6 +3677,7 @@ const ACTS = {
          + (r && r.applied ? ' \u00b7 balan\u021b\u0103 ' + money(r.bal) : ''));
     render();
   },
+  mutaSes:(el)=>{ mutaSesiune(Number(el.dataset.i), Number(el.dataset.z)); },
   delSess:(el)=>{
     const i=Number(el.dataset.i), tok='sess:'+i;
     if (delArm!==tok) return arm(tok, ()=>renderJournal());
@@ -4089,9 +4153,9 @@ function renderSync(){
 }
 
 try{
-  $('#hb').textContent = 'JS activ \u2713  build 83 \u00b7 PWA  \u00b7  apăsări: 0';
+  $('#hb').textContent = 'JS activ \u2713  build 84 \u00b7 PWA  \u00b7  apăsări: 0';
   let taps=0;
-  document.addEventListener('click', ()=>{ taps++; $('#hb').textContent='JS activ \u2713  build 83 \u00b7 PWA  \u00b7  apăsări: '+taps; }, true);
+  document.addEventListener('click', ()=>{ taps++; $('#hb').textContent='JS activ \u2713  build 84 \u00b7 PWA  \u00b7  apăsări: '+taps; }, true);
 }catch(e){}
 
 if ('serviceWorker' in navigator){
